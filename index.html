@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>游泳划水阻力 Swimming Stroke Drag</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#06202e;color:#e8f6fb}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 span{color:#38d6e8;font-size:.55em;display:block;letter-spacing:.08em}
+.sub{color:#a9cede;line-height:1.6}.badge{display:inline-block;background:#0b3a4d;border:1px solid #1d6a82;border-radius:999px;padding:3px 10px;font-size:13px;color:#9be8f5}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+@media(min-width:860px){main{grid-template-columns:340px 1fr}}
+.card{background:#0a2f42;border:1px solid #155067;border-radius:16px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+label{display:block;font-size:14px;margin:14px 0 4px;color:#cfeef7}label b{float:right;color:#5ee6f5}
+input[type=range]{width:100%;accent-color:#22c7dd}select,button{width:100%;padding:10px;border-radius:10px;border:1px solid #1d6a82;background:#072635;color:#e8f6fb;font-size:15px}
+button{background:#0e7490;cursor:pointer;margin-top:10px}button:hover{background:#0891b2}
+canvas{width:100%;height:auto;display:block;background:linear-gradient(#0a3d55,#062636);border-radius:12px;touch-action:none}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+.stat{background:#072635;border:1px solid #155067;border-radius:12px;padding:10px}.stat small{color:#93bcca;display:block}.stat strong{font-size:22px;color:#5ee6f5}
+.note{font-size:13px;color:#a9cede;line-height:1.7}footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:#8fb6c6;font-size:13px;line-height:1.7}
+.legend{font-size:13px;color:#a9cede}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}
+</style></head><body>
+<header><h1>游泳划水阻力<span>SWIMMING STROKE DRAG</span></h1>
+<p class="sub">把手掌＋前臂看成一面小「水翼」：沿著可編輯的划水路徑，分解升力（Lift）與阻力（Drag），積分整個划水週期的推進衝量，再與身體阻力平衡，找出更有效率的拉水方式。</p>
+<span class="badge">係數為教學示意（schematic coefficients）</span></header>
+<main>
+<section class="card"><h2>控制</h2>
+<label>路徑預設</label>
+<select id="preset"><option value="s">S 型拉水（sculling）</option><option value="straight">直線後拉</option><option value="wide">寬幅外掃</option><option value="deep">深拉路徑</option></select>
+<label>手掌攻角 Pitch <b id="pitchV"></b></label><input id="pitch" type="range" min="0" max="90" step="1" value="45">
+<label>手速（相對水） <b id="handSpeedV"></b></label><input id="handSpeed" type="range" min="0.5" max="4" step="0.1" value="2.2">
+<label>手＋前臂面積 <b id="areaV"></b></label><input id="area" type="range" min="0.02" max="0.12" step="0.005" value="0.06">
+<label>划水頻率 <b id="rateV"></b></label><input id="rate" type="range" min="20" max="70" step="1" value="42">
+<label>路徑彎曲程度 <b id="curveV"></b></label><input id="curve" type="range" min="0" max="1" step="0.05" value="0.6">
+<label>身體阻力係數 k <b id="bodyKV"></b></label><input id="bodyK" type="range" min="10" max="80" step="1" value="32">
+<label>目前泳速（比較用） <b id="swimSpeedV"></b></label><input id="swimSpeed" type="range" min="0.4" max="2.4" step="0.05" value="1.3">
+<button id="playBtn" type="button">⏸ 暫停動畫</button>
+<button id="optimizeBtn" type="button">🔍 搜尋最佳攻角</button>
+<p class="note">💡 可直接拖曳畫布上的三個控制點，編輯划水路徑。攻角約 40–55° 時升力＋阻力的前向分量通常最大；攻角 90° 幾乎純阻力、0° 幾乎「切水」而無推進。</p>
+</section>
+<section class="card"><h2>划水路徑與受力（俯視示意）</h2>
+<canvas id="cv" width="720" height="430"></canvas>
+<p class="legend"><span class="dot" style="background:#facc15"></span>手掌<span class="dot" style="background:#38bdf8"></span>路徑<span class="dot" style="background:#4ade80"></span>推進分量<span class="dot" style="background:#f87171"></span>側向浪費分量</p>
+<div class="stats">
+<div class="stat"><small>每划推進衝量</small><strong id="impulse">–</strong> N·s</div>
+<div class="stat"><small>平均推進力（雙手）</small><strong id="meanThrust">–</strong> N</div>
+<div class="stat"><small>目前泳速身體阻力</small><strong id="bodyDragOut">–</strong> N</div>
+<div class="stat"><small>平衡泳速（示意）</small><strong id="eqSpeed">–</strong> m/s</div>
+<div class="stat"><small>推進效率（前向/總衝量）</small><strong id="eff">–</strong></div>
+<div class="stat"><small>峰值手部合力</small><strong id="peak">–</strong> N</div>
+</div>
+<p class="note" id="verdict"></p>
+<h3>推進力隨划水相位變化</h3><canvas id="chart" width="720" height="180"></canvas>
+<p class="note">模型：F = ½ρAv²·C。示意係數 Cd(α)=0.08+1.15·sin²α，Cl(α)=0.95·sin(2α)（α 為攻角）；合力再依手部運動方向分解為前向（推進）與側向分量，沿路徑以 240 步數值積分。真實係數受手型、攻角變化率與渦流影響，本頁僅供概念教學。</p>
+</section></main>
+<footer>免責聲明：非營利教育用途，教學示意模型，非醫療建議。所有係數與結果皆為示意估算，不代表真實運動表現或訓練處方。</footer>
+<script>
+(function(){
+"use strict";
+var RHO=1000;
+function dragCoeff(alphaDeg){var a=alphaDeg*Math.PI/180;return 0.08+1.15*Math.pow(Math.sin(a),2);}
+function liftCoeff(alphaDeg){var a=alphaDeg*Math.PI/180;return 0.95*Math.sin(2*a);}
+function dragForce(rho,area,cd,v){return 0.5*rho*area*cd*v*v;}
+function liftForce(rho,area,cl,v){return 0.5*rho*area*cl*v*v;}
+function bodyDrag(k,v){return k*v*v;}
+function equilibriumSpeed(meanThrust,k){return meanThrust>0?Math.sqrt(meanThrust/k):0;}
+// Hand velocity direction angle phi (deg, 0 = straight backward pull i.e. hand moves toward feet,
+// positive = sweeping outward). Pitch = palm angle of attack relative to hand motion.
+// Drag acts opposite hand motion; lift acts perpendicular. Forward = swim direction.
+function handForce(opts){
+  var v=opts.handSpeed, area=opts.area, pitch=opts.pitch, phi=(opts.phi||0)*Math.PI/180;
+  var D=dragForce(RHO,area,dragCoeff(pitch),v);
+  var L=liftForce(RHO,area,liftCoeff(pitch),v);
+  // hand velocity unit vector in (forward, lateral): backward pull = (-cos phi, sin phi)
+  var vx=-Math.cos(phi), vy=Math.sin(phi);
+  // drag force on hand is opposite velocity; lift perpendicular (rotate velocity by -90deg toward forward side)
+  var fx=-D*vx + L*(-vy)*-1; // lift dir = (vy? ) choose perpendicular with forward component when sweeping
+  // Perpendicular unit vectors: (-vy, vx) and (vy,-vx). Pick the one with positive forward component contribution
+  var px=-vy, py=vx;
+  if(px<0){px=-px;py=-py;}
+  fx=-D*vx + L*px;
+  var fy=-D*vy + L*py;
+  return {drag:D,lift:L,forward:fx,lateral:fy,magnitude:Math.hypot(fx,fy)};
+}
+// Stroke path: control points in (forward, lateral) metres relative to shoulder, phase 0..1
+var PRESETS={
+  s:[{x:0.55,y:0.18},{x:0.25,y:0.42},{x:-0.05,y:0.20},{x:-0.45,y:0.38}],
+  straight:[{x:0.55,y:0.22},{x:0.20,y:0.24},{x:-0.15,y:0.24},{x:-0.50,y:0.24}],
+  wide:[{x:0.50,y:0.20},{x:0.15,y:0.58},{x:-0.20,y:0.55},{x:-0.48,y:0.30}],
+  deep:[{x:0.58,y:0.15},{x:0.28,y:0.30},{x:-0.08,y:0.28},{x:-0.52,y:0.22}]
+};
+function catmull(points,t){
+  var n=points.length-1, seg=Math.min(n-1,Math.floor(t*n)), u=t*n-seg;
+  function P(i){return points[Math.max(0,Math.min(n,i))];}
+  var p0=P(seg-1),p1=P(seg),p2=P(seg+1),p3=P(seg+2),u2=u*u,u3=u2*u;
+  function f(a,b,c,d){return 0.5*((2*b)+(-a+c)*u+(2*a-5*b+4*c-d)*u2+(-a+3*b-3*c+d)*u3);}
+  return {x:f(p0.x,p1.x,p2.x,p3.x),y:f(p0.y,p1.y,p2.y,p3.y)};
+}
+function integrateStroke(p){
+  var steps=p.steps||240, points=p.points||PRESETS.s;
+  // curve scales lateral deviation from straight line between endpoints
+  var pts=points.map(function(q,i){
+    var baseY=points[0].y+(points[points.length-1].y-points[0].y)*(i/(points.length-1));
+    return {x:q.x,y:baseY+(q.y-baseY)*(p.curve==null?1:p.curve/0.6*0.6+ (p.curve-0.6))};
+  });
+  // simpler: curve in [0,1] scales deviation, 0.6 = as-drawn-ish; renormalize so curve=0.6 => factor 1
+  pts=points.map(function(q,i){
+    var baseY=points[0].y+(points[points.length-1].y-points[0].y)*(i/(points.length-1));
+    return {x:q.x,y:baseY+(q.y-baseY)*((p.curve==null?0.6:p.curve)/0.6)};
+  });
+  var cycleTime=60/(p.rate||42), pullFraction=0.55, pullTime=cycleTime*pullFraction;
+  var impulse=0,totalImpulse=0,peak=0,series=[];
+  for(var i=0;i<steps;i++){
+    var t=i/(steps-1), pos=catmull(pts,t), pos2=catmull(pts,Math.min(1,t+0.01));
+    var dx=pos2.x-pos.x, dy=pos2.y-pos.y;
+    // phi: angle of hand motion away from straight-backward (-x) toward lateral (+y)
+    var phi=Math.atan2(dy,-dx)*180/Math.PI;
+    // hand speed profile: slower at catch/finish
+    var speedProfile=0.55+0.65*Math.sin(Math.PI*Math.min(1,Math.max(0,t)));
+    var hf=handForce({handSpeed:p.handSpeed*speedProfile,area:p.area,pitch:p.pitch,phi:phi});
+    var dt=pullTime/steps;
+    impulse+=hf.forward*dt; totalImpulse+=hf.magnitude*dt; peak=Math.max(peak,hf.magnitude);
+    if(i%4===0)series.push({t:t,forward:hf.forward,lateral:hf.lateral,x:pos.x,y:pos.y,phi:phi});
+  }
+  var meanThrustOneHand=impulse/cycleTime;
+  var meanThrust=meanThrustOneHand*2; // alternating arms, schematic
+  return {impulse:impulse,totalImpulse:totalImpulse,efficiency:totalImpulse>0?impulse/totalImpulse:0,
+    meanThrust:meanThrust,peak:peak,series:series,points:pts,pullTime:pullTime,cycleTime:cycleTime,
+    equilibriumSpeed:equilibriumSpeed(meanThrust,p.bodyK||32)};
+}
+function bestPitch(p){
+  var best={pitch:0,impulse:-Infinity};
+  for(var a=0;a<=90;a+=2){var q=Object.assign({},p,{pitch:a});var r=integrateStroke(q);
+    if(r.impulse>best.impulse)best={pitch:a,impulse:r.impulse};}
+  return best;
+}
+var state={preset:'s',pitch:45,handSpeed:2.2,area:0.06,rate:42,curve:0.6,bodyK:32,swimSpeed:1.3,
+  points:JSON.parse(JSON.stringify(PRESETS.s)),playing:true,phase:0,result:null};
+function $(id){return document.getElementById(id);}
+var cv=$('cv'),chart=$('chart');
+function ctxOf(c){try{return c&&c.getContext?c.getContext('2d'):null;}catch(e){return null;}}
+function toPx(x,y){return [360+x*520,215-y*380];}
+function draw(){
+  var r=state.result; if(!r)return;
+  var ctx=ctxOf(cv);
+  if(ctx){
+    ctx.clearRect(0,0,720,430);
+    // body schematic
+    ctx.fillStyle='rgba(148,210,230,.25)';ctx.beginPath();ctx.ellipse(360,215,190,42,0,0,7);ctx.fill();
+    ctx.fillStyle='#cfeef7';ctx.font='14px system-ui';ctx.fillText('前進方向 →',560,205);ctx.fillText('頭',530,235);ctx.fillText('腳',175,235);
+    // path (both sides mirrored faint)
+    [-1,1].forEach(function(s){
+      ctx.strokeStyle=s>0?'#38bdf8':'rgba(56,189,248,.35)';ctx.lineWidth=3;ctx.beginPath();
+      r.series.forEach(function(q,i){var p=toPx(q.x,s*q.y);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);});ctx.stroke();
+    });
+    // control points
+    state.points.forEach(function(q){var p=toPx(q.x,q.y);ctx.fillStyle='#facc15';ctx.beginPath();ctx.arc(p[0],p[1],9,0,7);ctx.fill();ctx.strokeStyle='#713f12';ctx.stroke();});
+    // animated hand + force arrows
+    var idx=Math.floor(state.phase*(r.series.length-1)), q=r.series[idx];
+    if(q){var p=toPx(q.x,q.y);
+      ctx.fillStyle='#facc15';ctx.beginPath();ctx.arc(p[0],p[1],13,0,7);ctx.fill();
+      function arrow(dx,dy,color,label){ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(p[0]+dx,p[1]+dy);ctx.stroke();
+        ctx.beginPath();ctx.arc(p[0]+dx,p[1]+dy,5,0,7);ctx.fill();ctx.font='13px system-ui';ctx.fillText(label,p[0]+dx+8,p[1]+dy);}
+      arrow(q.forward*1.6,0,'#4ade80','推進 '+q.forward.toFixed(0)+'N');
+      arrow(0,-q.lateral*1.6,'#f87171','側向 '+Math.abs(q.lateral).toFixed(0)+'N');
+    }
+  }
+  var c2=ctxOf(chart);
+  if(c2){
+    c2.clearRect(0,0,720,180);c2.strokeStyle='#155067';c2.beginPath();c2.moveTo(40,150);c2.lineTo(700,150);c2.stroke();
+    var max=Math.max.apply(null,r.series.map(function(q){return Math.max(q.forward,1);}));
+    c2.strokeStyle='#4ade80';c2.lineWidth=3;c2.beginPath();
+    r.series.forEach(function(q,i){var x=40+q.t*650,y=150-(q.forward/max)*125;i?c2.lineTo(x,y):c2.moveTo(x,y);});c2.stroke();
+    c2.fillStyle='#a9cede';c2.font='13px system-ui';c2.fillText('抓水 catch',40,172);c2.fillText('推水 finish',610,172);
+    c2.fillText('峰值 '+max.toFixed(0)+' N',46,24);
+  }
+}
+function update(){
+  state.result=integrateStroke(state);
+  var r=state.result;
+  $('pitchV').textContent=state.pitch+'°';$('handSpeedV').textContent=state.handSpeed.toFixed(1)+' m/s';
+  $('areaV').textContent=(state.area*10000).toFixed(0)+' cm²';$('rateV').textContent=state.rate+' /min';
+  $('curveV').textContent=state.curve.toFixed(2);$('bodyKV').textContent=state.bodyK+' N/(m/s)²';
+  $('swimSpeedV').textContent=state.swimSpeed.toFixed(2)+' m/s';
+  $('impulse').textContent=r.impulse.toFixed(1);$('meanThrust').textContent=r.meanThrust.toFixed(1);
+  $('bodyDragOut').textContent=bodyDrag(state.bodyK,state.swimSpeed).toFixed(1);
+  $('eqSpeed').textContent=r.equilibriumSpeed.toFixed(2);
+  $('eff').textContent=(r.efficiency*100).toFixed(0)+'%';$('peak').textContent=r.peak.toFixed(0);
+  var net=r.meanThrust-bodyDrag(state.bodyK,state.swimSpeed);
+  $('verdict').textContent=net>=0?'✅ 平均推進力足以克服目前泳速的身體阻力，理論上可加速至約 '+r.equilibriumSpeed.toFixed(2)+' m/s（示意）。'
+    :'⚠️ 平均推進力低於目前泳速的身體阻力（差 '+Math.abs(net).toFixed(1)+' N），泳速將下降至約 '+r.equilibriumSpeed.toFixed(2)+' m/s。試著調整攻角、手速或路徑。';
+  draw();
+}
+['pitch','handSpeed','area','rate','curve','bodyK','swimSpeed'].forEach(function(id){
+  $(id).addEventListener('input',function(e){state[id]=parseFloat(e.target.value);update();});
+});
+$('preset').addEventListener('change',function(e){state.preset=e.target.value;
+  state.points=JSON.parse(JSON.stringify(PRESETS[state.preset]));update();});
+$('playBtn').addEventListener('click',function(){state.playing=!state.playing;
+  $('playBtn').textContent=state.playing?'⏸ 暫停動畫':'▶ 播放動畫';});
+$('optimizeBtn').addEventListener('click',function(){var b=bestPitch(state);state.pitch=b.pitch;$('pitch').value=b.pitch;update();
+  $('verdict').textContent='🔍 在目前路徑與手速下，示意模型最佳攻角約 '+b.pitch+'°（每划衝量 '+b.impulse.toFixed(1)+' N·s）。';});
+// draggable control points
+var dragIdx=-1;
+function canvasPos(e){var rect=cv.getBoundingClientRect();
+  var cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY);
+  return [(cx-rect.left)/rect.width*720,(cy-rect.top)/rect.height*430];}
+function onDown(e){var p=canvasPos(e);dragIdx=-1;
+  state.points.forEach(function(q,i){var px=toPx(q.x,q.y);if(Math.hypot(px[0]-p[0],px[1]-p[1])<28)dragIdx=i;});}
+function onMove(e){if(dragIdx<0)return;var p=canvasPos(e);
+  state.points[dragIdx]={x:Math.max(-0.65,Math.min(0.7,(p[0]-360)/520)),
+    y:Math.max(0.05,Math.min(0.65,(215-p[1])/380))};update();}
+if(cv&&cv.addEventListener){cv.addEventListener('pointerdown',onDown);cv.addEventListener('pointermove',onMove);
+  window.addEventListener('pointerup',function(){dragIdx=-1;});}
+var last=0;
+function loop(ts){if(state.playing){state.phase=(state.phase+((ts-last)||16)/2600)%1;draw();}last=ts;
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);}
+update();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);
+window.__app={dragCoeff:dragCoeff,liftCoeff:liftCoeff,dragForce:dragForce,liftForce:liftForce,
+  bodyDrag:bodyDrag,equilibriumSpeed:equilibriumSpeed,handForce:handForce,integrateStroke:integrateStroke,
+  bestPitch:bestPitch,catmull:catmull,PRESETS:PRESETS,state:state,update:update};
+})();
+</script></body></html>
